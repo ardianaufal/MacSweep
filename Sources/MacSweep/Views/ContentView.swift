@@ -39,19 +39,23 @@ struct ContentView: View {
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 220, ideal: 245, max: 290)
         } detail: {
-            Group {
-                switch appState.selection {
-                case .dashboard:
-                    DashboardView()
-                case .category(let category):
-                    CategoryDetailView(category: category)
-                case .largeFiles:
-                    LargeFilesView()
-                case .uninstaller:
-                    AppUninstallerView()
+            ZStack {
+                LiquidGlassBackdrop()
+
+                Group {
+                    switch appState.selection {
+                    case .dashboard:
+                        DashboardView()
+                    case .category(let category):
+                        CategoryDetailView(category: category)
+                    case .largeFiles:
+                        LargeFilesView()
+                    case .uninstaller:
+                        AppUninstallerView()
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 if appState.isCleaning {
                     cleaningOverlay
@@ -101,7 +105,7 @@ struct ContentView: View {
 
     private var cleaningOverlay: some View {
         ZStack {
-            Color.black.opacity(0.28)
+            Color.black.opacity(0.24)
                 .ignoresSafeArea()
 
             VStack(spacing: 14) {
@@ -119,8 +123,8 @@ struct ContentView: View {
                     .truncationMode(.middle)
             }
             .padding(24)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(radius: 18)
+            .liquidGlassCard(cornerRadius: 20)
+            .shadow(radius: 22)
         }
     }
 }

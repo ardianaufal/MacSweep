@@ -36,23 +36,39 @@ struct DashboardView: View {
                             .progressViewStyle(.linear)
                     }
                     .padding(16)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .liquidGlassCard(cornerRadius: 16)
                 }
 
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Cleanup Categories")
                         .font(.headline)
 
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(CleanupCategory.allCases) { category in
-                            categoryCard(for: category)
-                        }
-                    }
+                    categoryGrid
                 }
             }
             .padding(24)
         }
+        .scrollContentBackground(.hidden)
         .navigationTitle("Smart Scan")
+    }
+
+    @ViewBuilder
+    private var categoryGrid: some View {
+        if #available(macOS 26.0, *) {
+            GlassEffectContainer(spacing: 14) {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(CleanupCategory.allCases) { category in
+                        categoryCard(for: category)
+                    }
+                }
+            }
+        } else {
+            LazyVGrid(columns: columns, spacing: 14) {
+                ForEach(CleanupCategory.allCases) { category in
+                    categoryCard(for: category)
+                }
+            }
+        }
     }
 
     private var heroCard: some View {
@@ -67,17 +83,30 @@ struct DashboardView: View {
                     Text(appState.diskUsage.volumeName)
                         .font(.title2.weight(.bold))
 
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 6, height: 6)
+                        Text("Live")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(.green)
+                    .liquidGlassCapsule(tint: .green)
+                    .help("Disk usage refreshes automatically every second while MacSweep is active")
+
                     if appState.isDryRun {
                         Text("DRY-RUN")
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Capsule().fill(Color.blue.opacity(0.16)))
                             .foregroundStyle(.blue)
+                            .liquidGlassCapsule(tint: .blue)
                     }
                 }
 
-                HStack(spacing: 20) {
+                HStack(spacing: 22) {
                     statBlock(title: "Used", value: ByteFormatter.format(appState.diskUsage.usedBytes), color: .primary)
                     statBlock(title: "Available", value: ByteFormatter.format(appState.diskUsage.availableBytes), color: .secondary)
                     statBlock(
@@ -94,7 +123,7 @@ struct DashboardView: View {
                         Label(appState.hasCompletedSmartScan ? "Rescan Mac" : "Start Smart Scan", systemImage: "sparkles")
                             .frame(minWidth: 140)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassButton(prominent: true, tint: .blue)
                     .controlSize(.large)
                     .disabled(appState.isScanning || appState.isCleaning)
 
@@ -109,8 +138,7 @@ struct DashboardView: View {
                                 systemImage: appState.isDryRun ? "eye" : "trash"
                             )
                         }
-                        .buttonStyle(.bordered)
-                        .tint(.green)
+                        .liquidGlassButton(prominent: false, tint: .green)
                         .controlSize(.large)
                         .disabled(appState.isScanning || appState.isCleaning)
                     }
@@ -121,14 +149,7 @@ struct DashboardView: View {
             Spacer()
         }
         .padding(22)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.regularMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                )
-        )
+        .liquidGlassCard(cornerRadius: 22)
     }
 
     private func statBlock(title: String, value: String, color: Color) -> some View {
@@ -154,9 +175,9 @@ struct DashboardView: View {
                 HStack {
                     Image(systemName: category.systemImage)
                         .font(.title3)
-                        .foregroundStyle(.blue)
-                        .frame(width: 30, height: 30)
-                        .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(.cyan)
+                        .frame(width: 32, height: 32)
+                        .liquidGlassCapsule(tint: .cyan)
 
                     Spacer()
 
@@ -196,16 +217,9 @@ struct DashboardView: View {
                     }
                 }
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 144, alignment: .topLeading)
-            .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(.regularMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-                    )
-            )
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 148, alignment: .topLeading)
+            .liquidGlassCard(cornerRadius: 18, interactive: true)
         }
         .buttonStyle(.plain)
     }

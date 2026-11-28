@@ -22,7 +22,7 @@ struct AppUninstallerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 14) {
             HStack(spacing: 12) {
                 Text("Select an application to inspect its bundle and ~/Library leftovers.")
                     .font(.subheadline)
@@ -39,13 +39,14 @@ struct AppUninstallerView: View {
                 } label: {
                     Label(appState.hasScannedApps ? "Rescan Apps" : "Scan Applications", systemImage: "arrow.clockwise")
                 }
-                .buttonStyle(.borderedProminent)
+                .liquidGlassButton(prominent: true, tint: .blue)
                 .disabled(appState.isScanningApps || appState.isCleaning)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .liquidGlassCard(cornerRadius: 16)
             .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-
-            Divider()
+            .padding(.top, 16)
 
             if appState.isScanningApps {
                 VStack(spacing: 12) {
@@ -54,12 +55,14 @@ struct AppUninstallerView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                .padding(28)
+                .liquidGlassCard(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !appState.hasScannedApps {
                 VStack(spacing: 14) {
                     Image(systemName: "app.badge.checkmark")
                         .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.cyan)
                     Text("Complete App Uninstaller")
                         .font(.headline)
                     Text("Find installed apps along with their Application Support, Caches, Preferences, and Containers.")
@@ -68,8 +71,10 @@ struct AppUninstallerView: View {
                     Button("Scan Installed Apps") {
                         appState.scanInstalledApps()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassButton(prominent: true, tint: .blue)
                 }
+                .padding(32)
+                .liquidGlassCard(cornerRadius: 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
@@ -104,11 +109,16 @@ struct AppUninstallerView: View {
                         .tag(app.id)
                     }
                     .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
                     .frame(minWidth: 310)
 
                     detailPane
                         .frame(minWidth: 320, maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .liquidGlassCard(cornerRadius: 16)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
         }
         .navigationTitle("App Uninstaller")
@@ -143,11 +153,12 @@ struct AppUninstallerView: View {
                     } label: {
                         Image(systemName: "folder")
                     }
-                    .buttonStyle(.bordered)
+                    .liquidGlassButton()
                     .help("Reveal App in Finder")
                 }
 
                 Divider()
+                    .opacity(0.4)
 
                 Text("Associated Library Leftovers (\(app.leftovers.count))")
                     .font(.headline)
@@ -174,9 +185,9 @@ struct AppUninstallerView: View {
                                             .lineLimit(1)
                                         Text(leftover.kind)
                                             .font(.caption2)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1)
-                                            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 2)
+                                            .liquidGlassCapsule()
                                     }
                                     Text(leftover.path)
                                         .font(.caption2)
@@ -200,6 +211,7 @@ struct AppUninstallerView: View {
                         }
                     }
                     .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
                 }
 
                 HStack {
@@ -212,8 +224,7 @@ struct AppUninstallerView: View {
                             systemImage: appState.isDryRun ? "eye" : "trash"
                         )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(appState.isDryRun ? .blue : .red)
+                    .liquidGlassButton(prominent: true, tint: appState.isDryRun ? .blue : .red)
                     .disabled(appState.isCleaning)
                 }
             }

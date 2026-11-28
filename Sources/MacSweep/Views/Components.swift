@@ -12,19 +12,36 @@ struct DiskRingView: View {
 
     var body: some View {
         ZStack {
+            // Soft inner glass well
             Circle()
-                .stroke(Color.primary.opacity(0.08), lineWidth: 16)
+                .fill(.ultraThinMaterial)
+                .frame(width: 122, height: 122)
+                .overlay(
+                    Circle()
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 1
+                        )
+                )
+
+            Circle()
+                .stroke(Color.primary.opacity(0.10), lineWidth: 15)
 
             Circle()
                 .trim(from: 0, to: diskUsage.usedFraction)
                 .stroke(
                     AngularGradient(
-                        colors: [.blue, .cyan, .indigo],
+                        colors: [.cyan, .blue, .indigo, .cyan],
                         center: .center
                     ),
-                    style: StrokeStyle(lineWidth: 16, lineCap: .round)
+                    style: StrokeStyle(lineWidth: 15, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
+                .shadow(color: Color.cyan.opacity(0.35), radius: 8)
                 .animation(.easeInOut(duration: 0.5), value: diskUsage.usedFraction)
 
             if reclaimableFraction > 0.002 {
@@ -34,25 +51,26 @@ struct DiskRingView: View {
                         to: diskUsage.usedFraction
                     )
                     .stroke(
-                        Color.green,
-                        style: StrokeStyle(lineWidth: 16, lineCap: .round)
+                        Color.mint,
+                        style: StrokeStyle(lineWidth: 15, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
+                    .shadow(color: Color.mint.opacity(0.45), radius: 6)
                     .animation(.easeInOut(duration: 0.5), value: reclaimableFraction)
             }
 
-            VStack(spacing: 4) {
+            VStack(spacing: 3) {
                 Text(ByteFormatter.format(diskUsage.availableBytes))
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
                 Text("Available")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("of \(ByteFormatter.format(diskUsage.totalBytes))")
-                    .font(.caption2)
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
         }
-        .frame(width: 156, height: 156)
+        .frame(width: 158, height: 158)
     }
 }
 
@@ -62,13 +80,10 @@ struct SafetyBadge: View {
     var body: some View {
         Text(level.rawValue)
             .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .background(
-                Capsule()
-                    .fill(level == .safe ? Color.green.opacity(0.15) : Color.orange.opacity(0.16))
-            )
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
             .foregroundStyle(level == .safe ? .green : .orange)
+            .liquidGlassCapsule(tint: level == .safe ? .green : .orange)
     }
 }
 
@@ -78,7 +93,7 @@ struct FullDiskAccessBanner: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "lock.shield")
+            Image(systemName: "lock.shield.fill")
                 .font(.title3)
                 .foregroundStyle(.orange)
 
@@ -95,24 +110,17 @@ struct FullDiskAccessBanner: View {
             Button("Refresh") {
                 onRefresh()
             }
-            .buttonStyle(.bordered)
+            .liquidGlassButton()
             .controlSize(.small)
 
             Button("Open Settings") {
                 onOpenSettings()
             }
-            .buttonStyle(.borderedProminent)
+            .liquidGlassButton(prominent: true, tint: .orange)
             .controlSize(.small)
         }
-        .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color.orange.opacity(0.09))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.orange.opacity(0.25), lineWidth: 1)
-                )
-        )
+        .padding(14)
+        .liquidGlassCard(cornerRadius: 16, tint: .orange)
     }
 }
 
@@ -125,13 +133,14 @@ struct CleanResultSheet: View {
             Image(systemName: summary.wasDryRun ? "eye.circle.fill" : "checkmark.seal.fill")
                 .font(.system(size: 48))
                 .foregroundStyle(summary.wasDryRun ? .blue : .green)
+                .shadow(color: (summary.wasDryRun ? Color.blue : Color.green).opacity(0.35), radius: 10)
 
             Text(summary.wasDryRun ? "Dry-Run Complete" : "Sweep Complete!")
                 .font(.title2.weight(.bold))
 
             VStack(spacing: 6) {
                 Text(ByteFormatter.format(summary.bytesReclaimed))
-                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(summary.wasDryRun ? .blue : .green)
 
                 Text(
@@ -162,17 +171,18 @@ struct CleanResultSheet: View {
                     }
                     .frame(maxHeight: 110)
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+                .padding(12)
+                .liquidGlassCard(cornerRadius: 12, tint: .orange)
             }
 
             Button("Done") {
                 dismiss()
             }
-            .buttonStyle(.borderedProminent)
+            .liquidGlassButton(prominent: true, tint: .blue)
             .keyboardShortcut(.defaultAction)
         }
         .padding(24)
         .frame(width: 420)
+        .background(LiquidGlassBackdrop())
     }
 }

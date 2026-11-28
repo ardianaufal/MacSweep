@@ -16,6 +16,7 @@ struct MacSweepApp: App {
             ContentView()
                 .environmentObject(appState)
                 .frame(minWidth: 920, minHeight: 620)
+                .liquidGlassWindowBackground()
         }
         .windowStyle(.automatic)
         .defaultSize(width: 1080, height: 700)

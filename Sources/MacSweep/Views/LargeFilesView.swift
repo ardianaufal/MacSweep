@@ -31,7 +31,7 @@ struct LargeFilesView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 14) {
             HStack(alignment: .bottom, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Minimum Size")
@@ -73,7 +73,7 @@ struct LargeFilesView: View {
                 } label: {
                     Label("Scan", systemImage: "magnifyingglass")
                 }
-                .buttonStyle(.borderedProminent)
+                .liquidGlassButton(prominent: true, tint: .blue)
                 .disabled(appState.isScanningLargeFiles || appState.isCleaning)
 
                 if !selectedFiles.isEmpty {
@@ -85,14 +85,14 @@ struct LargeFilesView: View {
                             systemImage: appState.isDryRun ? "eye" : "trash"
                         )
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(appState.isDryRun ? .blue : .red)
+                    .liquidGlassButton(prominent: true, tint: appState.isDryRun ? .blue : .red)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.vertical, 12)
-
-            Divider()
+            .liquidGlassCard(cornerRadius: 16)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
 
             if appState.isScanningLargeFiles {
                 VStack(spacing: 12) {
@@ -101,12 +101,14 @@ struct LargeFilesView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                .padding(28)
+                .liquidGlassCard(cornerRadius: 18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if !appState.hasScannedLargeFiles {
                 VStack(spacing: 14) {
                     Image(systemName: "doc.badge.clock")
                         .font(.system(size: 44))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.cyan)
                     Text("Find Large & Old Files")
                         .font(.headline)
                     Text("Scan your user folders for files larger than \(appState.largeFileMinMB) MB.")
@@ -115,8 +117,10 @@ struct LargeFilesView: View {
                     Button("Scan Large Files") {
                         appState.scanLargeFiles()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassButton(prominent: true, tint: .blue)
                 }
+                .padding(32)
+                .liquidGlassCard(cornerRadius: 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if displayedFiles.isEmpty {
                 VStack(spacing: 10) {
@@ -126,79 +130,88 @@ struct LargeFilesView: View {
                     Text("No files found above \(appState.largeFileMinMB) MB")
                         .font(.headline)
                 }
+                .padding(32)
+                .liquidGlassCard(cornerRadius: 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                HStack(spacing: 12) {
-                    Text("File")
-                        .padding(.leading, 28)
-                    Spacer()
-                    Text("Last Modified")
-                        .frame(width: 105, alignment: .trailing)
-                    Text("Size")
-                        .frame(width: 85, alignment: .trailing)
-                    Spacer()
-                        .frame(width: 24)
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 6)
-                .background(Color.primary.opacity(0.03))
-
-                Divider()
-
-                List {
-                    ForEach(displayedFiles) { file in
-                        HStack(spacing: 12) {
-                            Toggle("", isOn: Binding(
-                                get: { file.isSelected },
-                                set: { _ in appState.toggleLargeFile(file) }
-                            ))
-                            .labelsHidden()
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(file.name)
-                                    .font(.body.weight(.medium))
-                                    .lineLimit(1)
-                                Text(file.path)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .truncationMode(.middle)
-                            }
-
-                            Spacer()
-
-                            if let date = file.lastModified {
-                                Text(date.formatted(date: .abbreviated, time: .omitted))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 105, alignment: .trailing)
-                                    .help("Last modified: \(date.formatted(date: .long, time: .shortened))")
-                            } else {
-                                Text("—")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                                    .frame(width: 105, alignment: .trailing)
-                            }
-
-                            Text(ByteFormatter.format(file.size))
-                                .font(.callout.monospacedDigit().weight(.semibold))
-                                .frame(width: 85, alignment: .trailing)
-
-                            Button {
-                                appState.revealInFinder(path: file.path)
-                            } label: {
-                                Image(systemName: "folder")
-                            }
-                            .buttonStyle(.borderless)
+                VStack(spacing: 0) {
+                    HStack(spacing: 12) {
+                        Text("File")
+                            .padding(.leading, 28)
+                        Spacer()
+                        Text("Last Modified")
+                            .frame(width: 105, alignment: .trailing)
+                        Text("Size")
+                            .frame(width: 85, alignment: .trailing)
+                        Spacer()
                             .frame(width: 24)
-                            .help("Reveal in Finder")
-                        }
-                        .padding(.vertical, 4)
                     }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+
+                    Divider()
+                        .opacity(0.4)
+
+                    List {
+                        ForEach(displayedFiles) { file in
+                            HStack(spacing: 12) {
+                                Toggle("", isOn: Binding(
+                                    get: { file.isSelected },
+                                    set: { _ in appState.toggleLargeFile(file) }
+                                ))
+                                .labelsHidden()
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(file.name)
+                                        .font(.body.weight(.medium))
+                                        .lineLimit(1)
+                                    Text(file.path)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                }
+
+                                Spacer()
+
+                                if let date = file.lastModified {
+                                    Text(date.formatted(date: .abbreviated, time: .omitted))
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 105, alignment: .trailing)
+                                        .help("Last modified: \(date.formatted(date: .long, time: .shortened))")
+                                } else {
+                                    Text("—")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                        .frame(width: 105, alignment: .trailing)
+                                }
+
+                                Text(ByteFormatter.format(file.size))
+                                    .font(.callout.monospacedDigit().weight(.semibold))
+                                    .frame(width: 85, alignment: .trailing)
+
+                                Button {
+                                    appState.revealInFinder(path: file.path)
+                                } label: {
+                                    Image(systemName: "folder")
+                                }
+                                .buttonStyle(.borderless)
+                                .frame(width: 24)
+                                .help("Reveal in Finder")
+                            }
+                            .padding(.vertical, 4)
+                        }
+                    }
+                    .listStyle(.inset)
+                    .scrollContentBackground(.hidden)
                 }
-                .listStyle(.inset)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .liquidGlassCard(cornerRadius: 16)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
         }
         .navigationTitle("Large & Old Files")

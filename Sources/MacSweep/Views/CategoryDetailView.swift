@@ -25,16 +25,19 @@ struct CategoryDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 14) {
             headerBar
-
-            Divider()
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .liquidGlassCard(cornerRadius: 16)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
 
             if !appState.hasCompletedSmartScan {
                 VStack(spacing: 14) {
                     Image(systemName: category.systemImage)
                         .font(.system(size: 42))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.cyan)
                     Text("Run a Smart Scan to inspect \(category.rawValue)")
                         .font(.headline)
                     Text(category.subtitle)
@@ -43,8 +46,10 @@ struct CategoryDetailView: View {
                     Button("Start Smart Scan") {
                         appState.runSmartScan()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .liquidGlassButton(prominent: true, tint: .blue)
                 }
+                .padding(32)
+                .liquidGlassCard(cornerRadius: 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if allItems.isEmpty {
                 VStack(spacing: 10) {
@@ -57,6 +62,8 @@ struct CategoryDetailView: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
+                .padding(32)
+                .liquidGlassCard(cornerRadius: 20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List {
@@ -99,6 +106,11 @@ struct CategoryDetailView: View {
                     }
                 }
                 .listStyle(.inset)
+                .scrollContentBackground(.hidden)
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .liquidGlassCard(cornerRadius: 16)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
         }
         .navigationTitle(category.rawValue)
@@ -127,13 +139,13 @@ struct CategoryDetailView: View {
                 Button("Select All") {
                     appState.setAllSelected(true, in: category)
                 }
-                .buttonStyle(.bordered)
+                .liquidGlassButton()
                 .controlSize(.small)
 
                 Button("None") {
                     appState.setAllSelected(false, in: category)
                 }
-                .buttonStyle(.bordered)
+                .liquidGlassButton()
                 .controlSize(.small)
 
                 Button {
@@ -144,12 +156,9 @@ struct CategoryDetailView: View {
                         systemImage: appState.isDryRun ? "eye" : "trash"
                     )
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(appState.isDryRun ? .blue : .green)
+                .liquidGlassButton(prominent: true, tint: appState.isDryRun ? .blue : .green)
                 .disabled(selectedItems.isEmpty || appState.isCleaning)
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 14)
     }
 }
