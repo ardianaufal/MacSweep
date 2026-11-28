@@ -1,0 +1,75 @@
+name: Build macOS Universal App
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Package Universal MacSweep.app
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Swift & Xcode versions
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build and package Universal MacSweep.app
+        env:
+          APP_VERSION: 1.0.0
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          chmod +x scripts/package_app.sh scripts/generate_icon.swift
+          ./scripts/package_app.sh
+
+      - name: Upload Universal ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacSweep-Universal-zip
+          path: dist/MacSweep-Universal.zip
+          retention-days: 30
+
+      - name: Upload Universal DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MacSweep-Universal-dmg
+          path: dist/MacSweep-Universal.dmg
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" \
+              dist/MacSweep-Universal.dmg \
+              dist/MacSweep-Universal.zip \
+              --clobber
+          else
+            gh release create "${TAG}" \
+              dist/MacSweep-Universal.dmg \
+              dist/MacSweep-Universal.zip \
+              --title "MacSweep ${TAG} (Universal macOS)" \
+              --notes "Native macOS Universal Binary (Apple Silicon + Intel) for macOS 13.0+.
+
+          ### Download
+          - **MacSweep-Universal.dmg** — Drag MacSweep.app into Applications
+          - **MacSweep-Universal.zip** — Unzip and run MacSweep.app
+
+          > Note: Because this build is ad-hoc signed, right-click **MacSweep.app** → **Open** on first launch if macOS Gatekeeper prompts."
+          fi

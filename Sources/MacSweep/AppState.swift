@@ -1,0 +1,293 @@
+import Foundation
+import SwiftUI
+import AppKit
+import MacSweepCore
+
+enum SidebarDestination: Hashable {
+    case dashboard
+    case category(CleanupCategory)
+    case largeFiles
+    case uninstaller
+}
+
+@MainActor
+final class AppState: ObservableObject {
+    @Published var selection: SidebarDestination = .dashboard
+    @Published var diskUsage: DiskUsageInfo = DiskAnalyzer.currentDiskUsage()
+    @Published var hasFullDiskAccess: Bool = DiskAnalyzer.hasFullDiskAccess()
+
+    @Published var itemsByCategory: [CleanupCategory: [ScanItem]] = [:]
+    @Published var largeFiles: [LargeFileItem] = []
+    @Published var installedApps: [InstalledAppInfo] = []
+
+    @Published var isScanning: Bool = false
+    @Published var scanStatusText: String = ""
+    @Published var scanProgress: Double = 0
+    @Published var hasCompletedSmartScan: Bool = false
+
+    @Published var isScanningLargeFiles: Bool = false
+    @Published var hasScannedLargeFiles: Bool = false
+    @Published var largeFileMinMB: Int = 100
+
+    @Published var isScanningApps: Bool = false
+    @Published var hasScannedApps: Bool = false
+
+    @Published var isCleaning: Bool = false
+    @Published var cleanStatusText: String = ""
+    @Published var cleanProgress: Double = 0
+
+    @Published var isDryRun: Bool = false
+    @Published var moveToTrash: Bool = true
+    @Published var searchQuery: String = ""
+
+    @Published var lastCleanSummary: CleanSummary?
+    @Published var showCleanResultSheet: Bool = false
+    @Published var showConfirmCleanAlert: Bool = false
+    @Published var pendingCleanAction: (() -> Void)?
+    @Published var pendingCleanMessage: String = ""
+
+    private let scanner = JunkScanner()
+    private let uninstaller = AppUninstaller()
+    private let cleaner = CleanerEngine()
+
+    var totalScannableBytes: Int64 {
+        itemsByCategory.values.flatMap { $0 }.reduce(0) { $0 + $1.size }
+    }
+
+    var totalSelectedBytes: Int64 {
+        itemsByCategory.values.flatMap { $0 }.filter(\.isSelected).reduce(0) { $0 + $1.size }
+    }
+
+    var totalSelectedCount: Int {
+        itemsByCategory.values.flatMap { $0 }.filter(\.isSelected).count
+    }
+
+    func totalBytes(for category: CleanupCategory) -> Int64 {
+        (itemsByCategory[category] ?? []).reduce(0) { $0 + $1.size }
+    }
+
+    func selectedBytes(for category: CleanupCategory) -> Int64 {
+        (itemsByCategory[category] ?? []).filter(\.isSelected).reduce(0) { $0 + $1.size }
+    }
+
+    func refreshDiskStatus() {
+        diskUsage = DiskAnalyzer.currentDiskUsage()
+        hasFullDiskAccess = DiskAnalyzer.hasFullDiskAccess()
+    }
+
+    func runSmartScan() {
+        guard !isScanning && !isCleaning else { return }
+        isScanning = true
+        scanProgress = 0
+        scanStatusText = "Preparing Smart Scan…"
+
+        let scannerRef = scanner
+        Task.detached(priority: .userInitiated) {
+            let results = scannerRef.scanAllCategories { category, index, total in
+                Task { @MainActor in
+                    self.scanStatusText = "Scanning \(category.rawValue)…"
+                    self.scanProgress = Double(index) / Double(max(total, 1))
+                }
+            }
+            let updatedDisk = DiskAnalyzer.currentDiskUsage()
+            let fda = DiskAnalyzer.hasFullDiskAccess()
+
+            await MainActor.run {
+                self.itemsByCategory = results
+                self.diskUsage = updatedDisk
+                self.hasFullDiskAccess = fda
+                self.scanProgress = 1.0
+                self.scanStatusText = "Scan complete"
+                self.hasCompletedSmartScan = true
+                self.isScanning = false
+            }
+        }
+    }
+
+    func scanLargeFiles() {
+        guard !isScanningLargeFiles && !isCleaning else { return }
+        isScanningLargeFiles = true
+        let minBytes = Int64(largeFileMinMB) * 1024 * 1024
+        let scannerRef = scanner
+
+        Task.detached(priority: .userInitiated) {
+            let found = scannerRef.scanLargeFiles(minBytes: minBytes)
+            await MainActor.run {
+                self.largeFiles = found
+                self.hasScannedLargeFiles = true
+                self.isScanningLargeFiles = false
+            }
+        }
+    }
+
+    func scanInstalledApps() {
+        guard !isScanningApps && !isCleaning else { return }
+        isScanningApps = true
+        let uninstallerRef = uninstaller
+
+        Task.detached(priority: .userInitiated) {
+            let found = uninstallerRef.scanInstalledApps()
+            await MainActor.run {
+                self.installedApps = found
+                self.hasScannedApps = true
+                self.isScanningApps = false
+            }
+        }
+    }
+
+    func toggleItem(_ item: ScanItem) {
+        guard var list = itemsByCategory[item.category],
+              let idx = list.firstIndex(where: { $0.id == item.id }) else { return }
+        list[idx].isSelected.toggle()
+        itemsByCategory[item.category] = list
+    }
+
+    func setAllSelected(_ selected: Bool, in category: CleanupCategory) {
+        guard var list = itemsByCategory[category] else { return }
+        for idx in list.indices {
+            list[idx].isSelected = selected
+        }
+        itemsByCategory[category] = list
+    }
+
+    func toggleLargeFile(_ file: LargeFileItem) {
+        guard let idx = largeFiles.firstIndex(where: { $0.id == file.id }) else { return }
+        largeFiles[idx].isSelected.toggle()
+    }
+
+    func toggleAppLeftover(appId: UUID, leftoverId: UUID) {
+        guard let appIdx = installedApps.firstIndex(where: { $0.id == appId }),
+              let leftIdx = installedApps[appIdx].leftovers.firstIndex(where: { $0.id == leftoverId }) else { return }
+        installedApps[appIdx].leftovers[leftIdx].isSelected.toggle()
+    }
+
+    func requestCleanSelectedJunk(category: CleanupCategory? = nil) {
+        let targets: [ScanItem]
+        if let category {
+            targets = (itemsByCategory[category] ?? []).filter(\.isSelected)
+        } else {
+            targets = itemsByCategory.values.flatMap { $0 }.filter(\.isSelected)
+        }
+        guard !targets.isEmpty else { return }
+
+        let totalSize = targets.reduce(0) { $0 + $1.size }
+        let modeLabel = isDryRun
+            ? "simulate cleaning (Dry-Run)"
+            : (moveToTrash ? "move to Trash" : "permanently delete")
+
+        pendingCleanMessage = "MacSweep will \(modeLabel) \(targets.count) item(s) totaling \(ByteFormatter.format(totalSize))."
+        pendingCleanAction = { [weak self] in
+            self?.executeClean(
+                entries: targets.map { ($0.path, $0.size) },
+                onComplete: { cleanedPaths in
+                    guard let self else { return }
+                    if !self.isDryRun {
+                        for cat in CleanupCategory.allCases {
+                            if let items = self.itemsByCategory[cat] {
+                                self.itemsByCategory[cat] = items.filter { !cleanedPaths.contains($0.path) }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        showConfirmCleanAlert = true
+    }
+
+    func requestCleanSelectedLargeFiles() {
+        let targets = largeFiles.filter(\.isSelected)
+        guard !targets.isEmpty else { return }
+        let totalSize = targets.reduce(0) { $0 + $1.size }
+        let modeLabel = isDryRun
+            ? "simulate removing (Dry-Run)"
+            : (moveToTrash ? "move to Trash" : "permanently delete")
+
+        pendingCleanMessage = "MacSweep will \(modeLabel) \(targets.count) large file(s) totaling \(ByteFormatter.format(totalSize))."
+        pendingCleanAction = { [weak self] in
+            self?.executeClean(
+                entries: targets.map { ($0.path, $0.size) },
+                onComplete: { cleanedPaths in
+                    guard let self else { return }
+                    if !self.isDryRun {
+                        self.largeFiles.removeAll { cleanedPaths.contains($0.path) }
+                    }
+                }
+            )
+        }
+        showConfirmCleanAlert = true
+    }
+
+    func requestUninstallApp(_ app: InstalledAppInfo) {
+        let selectedLeftovers = app.leftovers.filter(\.isSelected)
+        var entries: [(String, Int64)] = [(app.path, app.appSize)]
+        entries.append(contentsOf: selectedLeftovers.map { ($0.path, $0.size) })
+        let totalSize = entries.reduce(0) { $0 + $1.1 }
+        let modeLabel = isDryRun ? "simulate uninstalling (Dry-Run)" : "move to Trash"
+
+        pendingCleanMessage = "MacSweep will \(modeLabel) \"\(app.name)\" and \(selectedLeftovers.count) associated leftover item(s) totaling \(ByteFormatter.format(totalSize))."
+        pendingCleanAction = { [weak self] in
+            self?.executeClean(
+                entries: entries,
+                forceTrash: true,
+                onComplete: { cleanedPaths in
+                    guard let self else { return }
+                    if !self.isDryRun && cleanedPaths.contains(app.path) {
+                        self.installedApps.removeAll { $0.id == app.id }
+                    }
+                }
+            )
+        }
+        showConfirmCleanAlert = true
+    }
+
+    private func executeClean(
+        entries: [(String, Int64)],
+        forceTrash: Bool = false,
+        onComplete: @escaping (Set<String>) -> Void
+    ) {
+        guard !isCleaning else { return }
+        isCleaning = true
+        cleanProgress = 0
+        cleanStatusText = isDryRun ? "Running Dry-Run simulation…" : "Cleaning selected items…"
+
+        let cleanerRef = cleaner
+        let dryRun = isDryRun
+        let useTrash = forceTrash || moveToTrash
+
+        Task.detached(priority: .userInitiated) {
+            let summary = cleanerRef.clean(
+                paths: entries,
+                dryRun: dryRun,
+                moveToTrash: useTrash
+            ) { current, total, path in
+                Task { @MainActor in
+                    self.cleanProgress = Double(current) / Double(max(total, 1))
+                    self.cleanStatusText = URL(fileURLWithPath: path).lastPathComponent
+                }
+            }
+
+            let failedPaths = Set(summary.failures.map(\.path))
+            let cleanedPaths = Set(entries.map(\.0)).subtracting(failedPaths)
+            let updatedDisk = DiskAnalyzer.currentDiskUsage()
+
+            await MainActor.run {
+                onComplete(cleanedPaths)
+                self.diskUsage = updatedDisk
+                self.lastCleanSummary = summary
+                self.isCleaning = false
+                self.showCleanResultSheet = true
+            }
+        }
+    }
+
+    func revealInFinder(path: String) {
+        let url = URL(fileURLWithPath: path)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+}
