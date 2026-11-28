@@ -12,7 +12,7 @@ struct MacSweepApp: App {
     }
 
     var body: some Scene {
-        WindowGroup {
+        WindowGroup("MacSweep", id: "main") {
             ContentView()
                 .environmentObject(appState)
                 .frame(minWidth: 920, minHeight: 620)
@@ -39,5 +39,14 @@ struct MacSweepApp: App {
                 }
             }
         }
+
+        MenuBarExtra {
+            MenuBarPopoverView()
+                .environmentObject(appState)
+        } label: {
+            Text(appState.menuBarFreeSpaceText)
+                .monospacedDigit()
+        }
+        .menuBarExtraStyle(.window)
     }
 }

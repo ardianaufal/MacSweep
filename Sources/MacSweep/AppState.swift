@@ -51,6 +51,13 @@ final class AppState: ObservableObject {
     private let cleaner = CleanerEngine()
     private var diskMonitorTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
+    private var sleepObserver: NSObjectProtocol?
+    private var wakeObserver: NSObjectProtocol?
+    private var isScreenAsleep: Bool = false
+
+    var menuBarFreeSpaceText: String {
+        ByteFormatter.format(diskUsage.availableBytes)
+    }
 
     init() {
         startLiveDiskMonitor()
@@ -60,6 +67,12 @@ final class AppState: ObservableObject {
         diskMonitorTask?.cancel()
         if let activeObserver {
             NotificationCenter.default.removeObserver(activeObserver)
+        }
+        if let sleepObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver)
+        }
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
     }
 
@@ -75,13 +88,35 @@ final class AppState: ObservableObject {
             }
         }
 
-        // Lightweight 1-second statfs poll only while the app is active & visible.
+        // Pause polling while the display is asleep to save battery.
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isScreenAsleep = true
+            }
+        }
+
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isScreenAsleep = false
+                self?.refreshDiskUsageOnly()
+            }
+        }
+
+        // Lightweight 1-second statfs poll for the live menu bar and dashboard readout.
         diskMonitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled else { break }
                 guard let self else { break }
-                if NSApplication.shared.isActive {
+                if !self.isScreenAsleep {
                     self.refreshDiskUsageOnly()
                 }
             }
