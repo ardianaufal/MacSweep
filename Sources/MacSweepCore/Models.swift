@@ -191,7 +191,7 @@ public struct InstalledAppInfo: Identifiable, Hashable, Sendable {
     }
 }
 
-public struct DiskUsageInfo: Sendable {
+public struct DiskUsageInfo: Equatable, Sendable {
     public let totalBytes: Int64
     public let availableBytes: Int64
     public let usedBytes: Int64

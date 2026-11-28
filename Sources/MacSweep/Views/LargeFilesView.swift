@@ -32,28 +32,41 @@ struct LargeFilesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Picker("Minimum Size", selection: $appState.largeFileMinMB) {
-                    Text("50 MB+").tag(50)
-                    Text("100 MB+").tag(100)
-                    Text("250 MB+").tag(250)
-                    Text("500 MB+").tag(500)
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Minimum Size")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker("Minimum Size", selection: $appState.largeFileMinMB) {
+                        Text("50 MB+").tag(50)
+                        Text("100 MB+").tag(100)
+                        Text("250 MB+").tag(250)
+                        Text("500 MB+").tag(500)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 300)
 
-                Picker("Sort", selection: $sortByOldest) {
-                    Text("Largest").tag(false)
-                    Text("Oldest").tag(true)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Sort By")
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                    Picker("Sort By", selection: $sortByOldest) {
+                        Text("Largest").tag(false)
+                        Text("Oldest Modified").tag(true)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .fixedSize()
+                    .help("Sort by file size (largest first) or Last Modified date (oldest first)")
                 }
-                .pickerStyle(.segmented)
-                .frame(width: 150)
 
-                Spacer()
+                Spacer(minLength: 8)
 
-                TextField("Filter…", text: $filterText)
+                TextField("Filter files…", text: $filterText)
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 160)
+                    .frame(minWidth: 140, maxWidth: 200)
 
                 Button {
                     appState.scanLargeFiles()
@@ -77,7 +90,7 @@ struct LargeFilesView: View {
                 }
             }
             .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
 
             Divider()
 
@@ -115,6 +128,25 @@ struct LargeFilesView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
+                HStack(spacing: 12) {
+                    Text("File")
+                        .padding(.leading, 28)
+                    Spacer()
+                    Text("Last Modified")
+                        .frame(width: 105, alignment: .trailing)
+                    Text("Size")
+                        .frame(width: 85, alignment: .trailing)
+                    Spacer()
+                        .frame(width: 24)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.03))
+
+                Divider()
+
                 List {
                     ForEach(displayedFiles) { file in
                         HStack(spacing: 12) {
@@ -141,7 +173,13 @@ struct LargeFilesView: View {
                                 Text(date.formatted(date: .abbreviated, time: .omitted))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                    .frame(width: 90, alignment: .trailing)
+                                    .frame(width: 105, alignment: .trailing)
+                                    .help("Last modified: \(date.formatted(date: .long, time: .shortened))")
+                            } else {
+                                Text("—")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 105, alignment: .trailing)
                             }
 
                             Text(ByteFormatter.format(file.size))
@@ -154,6 +192,7 @@ struct LargeFilesView: View {
                                 Image(systemName: "folder")
                             }
                             .buttonStyle(.borderless)
+                            .frame(width: 24)
                             .help("Reveal in Finder")
                         }
                         .padding(.vertical, 4)

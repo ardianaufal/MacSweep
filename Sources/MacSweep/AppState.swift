@@ -49,6 +49,51 @@ final class AppState: ObservableObject {
     private let scanner = JunkScanner()
     private let uninstaller = AppUninstaller()
     private let cleaner = CleanerEngine()
+    private var diskMonitorTask: Task<Void, Never>?
+    private var activeObserver: NSObjectProtocol?
+
+    init() {
+        startLiveDiskMonitor()
+    }
+
+    deinit {
+        diskMonitorTask?.cancel()
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
+    }
+
+    private func startLiveDiskMonitor() {
+        // Refresh immediately whenever the user switches back to MacSweep.
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshDiskUsageOnly()
+            }
+        }
+
+        // Lightweight 1-second statfs poll only while the app is active & visible.
+        diskMonitorTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled else { break }
+                guard let self else { break }
+                if NSApplication.shared.isActive {
+                    self.refreshDiskUsageOnly()
+                }
+            }
+        }
+    }
+
+    private func refreshDiskUsageOnly() {
+        let updated = DiskAnalyzer.currentDiskUsage()
+        if updated != diskUsage {
+            diskUsage = updated
+        }
+    }
 
     var totalScannableBytes: Int64 {
         itemsByCategory.values.flatMap { $0 }.reduce(0) { $0 + $1.size }
