@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import ServiceManagement
 import MacSweepCore
 
 enum SidebarDestination: Hashable {
@@ -10,8 +11,26 @@ enum SidebarDestination: Hashable {
     case uninstaller
 }
 
+enum CommandQBehavior: String, CaseIterable, Identifiable {
+    case ask
+    case quitToMenuBar
+    case quitCompletely
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ask: return "Ask each time"
+        case .quitToMenuBar: return "Quit to Menu Bar"
+        case .quitCompletely: return "Quit Completely"
+        }
+    }
+}
+
 @MainActor
 final class AppState: ObservableObject {
+    private static let commandQBehaviorKey = "MacSweep.commandQBehavior"
+
     @Published var selection: SidebarDestination = .dashboard
     @Published var diskUsage: DiskUsageInfo = DiskAnalyzer.currentDiskUsage()
     @Published var hasFullDiskAccess: Bool = DiskAnalyzer.hasFullDiskAccess()
@@ -40,11 +59,17 @@ final class AppState: ObservableObject {
     @Published var moveToTrash: Bool = true
     @Published var searchQuery: String = ""
 
+    @Published var launchAtLogin: Bool = false
+    @Published var loginItemError: String?
+    @Published var commandQBehavior: CommandQBehavior = .ask
+
     @Published var lastCleanSummary: CleanSummary?
     @Published var showCleanResultSheet: Bool = false
     @Published var showConfirmCleanAlert: Bool = false
     @Published var pendingCleanAction: (() -> Void)?
     @Published var pendingCleanMessage: String = ""
+
+    weak var appDelegate: AppDelegate?
 
     private let scanner = JunkScanner()
     private let uninstaller = AppUninstaller()
@@ -60,7 +85,81 @@ final class AppState: ObservableObject {
     }
 
     init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.commandQBehaviorKey),
+           let behavior = CommandQBehavior(rawValue: saved) {
+            self.commandQBehavior = behavior
+        }
+        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
         startLiveDiskMonitor()
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        loginItemError = nil
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+        } catch {
+            launchAtLogin = (SMAppService.mainApp.status == .enabled)
+            loginItemError = "Could not update Login Items: \(error.localizedDescription)"
+        }
+    }
+
+    func setCommandQBehavior(_ behavior: CommandQBehavior) {
+        commandQBehavior = behavior
+        UserDefaults.standard.set(behavior.rawValue, forKey: Self.commandQBehaviorKey)
+    }
+
+    func handleCommandQ() {
+        switch commandQBehavior {
+        case .quitToMenuBar:
+            quitToMenuBar()
+        case .quitCompletely:
+            quitCompletely()
+        case .ask:
+            showQuitOptionsDialog()
+        }
+    }
+
+    func quitToMenuBar() {
+        for window in NSApp.windows where window.isVisible && window.canBecomeMain {
+            window.close()
+        }
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    func quitCompletely() {
+        appDelegate?.allowCompleteTermination = true
+        NSApp.terminate(nil)
+    }
+
+    private func showQuitOptionsDialog() {
+        let alert = NSAlert()
+        alert.messageText = "Quit MacSweep?"
+        alert.informativeText = "Keep MacSweep running in your menu bar to show live free space, or quit completely?"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "Quit to Menu Bar")
+        alert.addButton(withTitle: "Quit Completely")
+        alert.addButton(withTitle: "Cancel")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Remember my choice"
+
+        let response = alert.runModal()
+        let remember = alert.suppressionButton?.state == .on
+
+        switch response {
+        case .alertFirstButtonReturn:
+            if remember { setCommandQBehavior(.quitToMenuBar) }
+            quitToMenuBar()
+        case .alertSecondButtonReturn:
+            if remember { setCommandQBehavior(.quitCompletely) }
+            quitCompletely()
+        default:
+            break
+        }
     }
 
     deinit {

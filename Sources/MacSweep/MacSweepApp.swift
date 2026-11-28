@@ -4,6 +4,7 @@ import MacSweepCore
 
 @main
 struct MacSweepApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var appState = AppState()
 
     init() {
@@ -17,11 +18,21 @@ struct MacSweepApp: App {
                 .environmentObject(appState)
                 .frame(minWidth: 920, minHeight: 620)
                 .liquidGlassWindowBackground()
+                .onAppear {
+                    wireDelegate()
+                }
         }
         .windowStyle(.automatic)
         .defaultSize(width: 1080, height: 700)
         .commands {
             CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .appTermination) {
+                Button("Quit MacSweep") {
+                    wireDelegate()
+                    appState.handleCommandQ()
+                }
+                .keyboardShortcut("q", modifiers: .command)
+            }
             CommandMenu("Sweep") {
                 Button("Run Smart Scan") {
                     appState.runSmartScan()
@@ -34,6 +45,14 @@ struct MacSweepApp: App {
 
                 Divider()
 
+                Toggle(
+                    "Launch on Login",
+                    isOn: Binding(
+                        get: { appState.launchAtLogin },
+                        set: { appState.setLaunchAtLogin($0) }
+                    )
+                )
+
                 Button("Open Full Disk Access Settings…") {
                     appState.openFullDiskAccessSettings()
                 }
@@ -43,10 +62,26 @@ struct MacSweepApp: App {
         MenuBarExtra {
             MenuBarPopoverView()
                 .environmentObject(appState)
+                .onAppear {
+                    wireDelegate()
+                }
         } label: {
             Text(appState.menuBarFreeSpaceText)
                 .monospacedDigit()
         }
         .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView()
+                .environmentObject(appState)
+                .onAppear {
+                    wireDelegate()
+                }
+        }
+    }
+
+    private func wireDelegate() {
+        appDelegate.appState = appState
+        appState.appDelegate = appDelegate
     }
 }

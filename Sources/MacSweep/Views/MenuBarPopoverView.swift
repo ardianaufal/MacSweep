@@ -116,9 +116,53 @@ struct MenuBarPopoverView: View {
             Divider()
                 .opacity(0.4)
 
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(
+                    "Launch on login",
+                    isOn: Binding(
+                        get: { appState.launchAtLogin },
+                        set: { appState.setLaunchAtLogin($0) }
+                    )
+                )
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .font(.caption)
+
+                HStack {
+                    Text("⌘Q behavior")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker(
+                        "⌘Q behavior",
+                        selection: Binding(
+                            get: { appState.commandQBehavior },
+                            set: { appState.setCommandQBehavior($0) }
+                        )
+                    ) {
+                        ForEach(CommandQBehavior.allCases) { behavior in
+                            Text(behavior.title).tag(behavior)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .frame(width: 145)
+                }
+
+                if let error = appState.loginItemError {
+                    Text(error)
+                        .font(.caption2)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Divider()
+                .opacity(0.4)
+
             HStack {
-                Button("Quit MacSweep") {
-                    NSApplication.shared.terminate(nil)
+                Button("Quit Completely") {
+                    appState.quitCompletely()
                 }
                 .buttonStyle(.borderless)
                 .font(.caption)
@@ -126,16 +170,17 @@ struct MenuBarPopoverView: View {
 
                 Spacer()
 
-                Text("v1.2.0")
+                Text("v1.3.0")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         }
         .padding(16)
-        .frame(width: 270)
+        .frame(width: 280)
     }
 
     private func openMainWindow() {
+        NSApplication.shared.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
