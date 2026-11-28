@@ -15,6 +15,8 @@ public struct JunkScanner: Sendable {
             return scanUserLogs()
         case .developerJunk:
             return scanDeveloperJunk()
+        case .adobeCaches:
+            return scanAdobeCaches()
         case .browserCaches:
             return scanBrowserCaches()
         case .trash:
@@ -53,11 +55,124 @@ public struct JunkScanner: Sendable {
         return listChildItems(in: cachesURL, category: .systemCaches, minSize: 1024 * 100) { name in
             if SafetyGuard.isProtectedCacheEntry(name) { return false }
             if devCacheNames.contains(name) { return false }
+            if Self.isAdobeCacheName(name) { return false }
             for prefix in browserBundlePrefixes where name.hasPrefix(prefix) {
                 return false
             }
             return true
         }
+    }
+
+    private static func isAdobeCacheName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower == "adobe"
+            || lower.hasPrefix("adobe ")
+            || lower.hasPrefix("com.adobe.")
+    }
+
+    private func scanAdobeCaches() -> [ScanItem] {
+        let fm = FileManager.default
+        var items: [ScanItem] = []
+        var seenPaths: Set<String> = []
+
+        let knownTargets: [(name: String, relativePath: String)] = [
+            ("Adobe Media Cache", "Library/Application Support/Adobe/Common/Media Cache"),
+            ("Adobe Media Cache Files", "Library/Application Support/Adobe/Common/Media Cache Files"),
+            ("Adobe Audio Peak Files", "Library/Application Support/Adobe/Common/Peak Files"),
+            ("Adobe Team Projects Cache", "Library/Application Support/Adobe/Common/Team Projects Cache"),
+            ("Adobe DynamicLink Cache", "Library/Application Support/Adobe/Common/DynamicLinkMediaServer"),
+            ("Adobe Caches", "Library/Caches/Adobe"),
+            ("Adobe Camera Raw Cache", "Library/Caches/Adobe Camera Raw"),
+            ("Adobe Camera Raw 2 Cache", "Library/Caches/Adobe Camera Raw 2"),
+            ("Adobe Logs", "Library/Logs/Adobe")
+        ]
+
+        for target in knownTargets {
+            let url = homeURL.appendingPathComponent(target.relativePath)
+            let normalized = url.standardizedFileURL.path
+            guard !seenPaths.contains(normalized) else { continue }
+            guard fm.fileExists(atPath: normalized) else { continue }
+            guard SafetyGuard.isPathSafeToClean(normalized, homeDirectory: homeDirectory) else { continue }
+            let size = DiskAnalyzer.sizeOfItem(at: url)
+            guard size > 0 else { continue }
+            seenPaths.insert(normalized)
+            items.append(
+                ScanItem(
+                    name: target.name,
+                    path: normalized,
+                    size: size,
+                    category: .adobeCaches,
+                    lastModified: DiskAnalyzer.modificationDate(at: url),
+                    safety: .safe,
+                    isSelected: true
+                )
+            )
+        }
+
+        // Individual com.adobe.* caches in ~/Library/Caches
+        let cachesURL = homeURL.appendingPathComponent("Library/Caches")
+        if let children = try? fm.contentsOfDirectory(
+            at: cachesURL,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for child in children {
+                let name = child.lastPathComponent
+                guard Self.isAdobeCacheName(name) else { continue }
+                let normalized = child.standardizedFileURL.path
+                guard !seenPaths.contains(normalized) else { continue }
+                guard SafetyGuard.isPathSafeToClean(normalized, homeDirectory: homeDirectory) else { continue }
+                let size = DiskAnalyzer.sizeOfItem(at: child)
+                guard size > 0 else { continue }
+                seenPaths.insert(normalized)
+                items.append(
+                    ScanItem(
+                        name: name,
+                        path: normalized,
+                        size: size,
+                        category: .adobeCaches,
+                        lastModified: DiskAnalyzer.modificationDate(at: child),
+                        safety: .safe,
+                        isSelected: true
+                    )
+                )
+            }
+        }
+
+        // Adobe temporary files in the user's temporary directory (e.g., Photoshop Temp*, Adobe*)
+        let tempDir = URL(fileURLWithPath: NSTemporaryDirectory())
+        if let tempChildren = try? fm.contentsOfDirectory(
+            at: tempDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: []
+        ) {
+            for child in tempChildren {
+                let name = child.lastPathComponent
+                let lower = name.lowercased()
+                guard lower.hasPrefix("adobe")
+                    || lower.hasPrefix("photoshop temp")
+                    || lower.hasPrefix("com.adobe.") else { continue }
+                let normalized = child.standardizedFileURL.path
+                guard !seenPaths.contains(normalized) else { continue }
+                guard SafetyGuard.isPathSafeToClean(normalized, homeDirectory: homeDirectory) else { continue }
+                let size = DiskAnalyzer.sizeOfItem(at: child)
+                guard size > 0 else { continue }
+                seenPaths.insert(normalized)
+                items.append(
+                    ScanItem(
+                        name: "Temp: \(name)",
+                        path: normalized,
+                        size: size,
+                        category: .adobeCaches,
+                        lastModified: DiskAnalyzer.modificationDate(at: child),
+                        safety: .safe,
+                        isSelected: true
+                    )
+                )
+            }
+        }
+
+        return items.sorted { $0.size > $1.size }
     }
 
     private func scanUserLogs() -> [ScanItem] {

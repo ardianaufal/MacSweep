@@ -107,4 +107,23 @@ final class MacSweepCoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: tempHome.path))
     }
+
+    func testJunkScannerFindsAdobeCachesWithoutDoubleCounting() throws {
+        let fm = FileManager.default
+        let mediaCache = tempHome.appendingPathComponent("Library/Application Support/Adobe/Common/Media Cache Files")
+        try fm.createDirectory(at: mediaCache, withIntermediateDirectories: true)
+        try Data(repeating: 0xAA, count: 150 * 1024).write(to: mediaCache.appendingPathComponent("clip.cfa"))
+
+        let psCache = tempHome.appendingPathComponent("Library/Caches/com.adobe.Photoshop")
+        try fm.createDirectory(at: psCache, withIntermediateDirectories: true)
+        try Data(repeating: 0xBB, count: 150 * 1024).write(to: psCache.appendingPathComponent("cache.dat"))
+
+        let scanner = JunkScanner(homeDirectory: tempHome.path)
+        let adobeItems = scanner.scanCategory(.adobeCaches)
+        XCTAssertTrue(adobeItems.contains { $0.name == "Adobe Media Cache Files" })
+        XCTAssertTrue(adobeItems.contains { $0.name == "com.adobe.Photoshop" })
+
+        let systemCaches = scanner.scanCategory(.systemCaches)
+        XCTAssertFalse(systemCaches.contains { $0.name == "com.adobe.Photoshop" })
+    }
 }

@@ -102,15 +102,44 @@ struct MenuBarPopoverView: View {
                 }
                 .liquidGlassButton(prominent: true, tint: .blue)
 
-                Button {
-                    openMainWindow()
-                    appState.runSmartScan()
-                } label: {
-                    Label(appState.isScanning ? "Scanning…" : "Run Smart Scan", systemImage: "sparkles")
+                HStack(spacing: 8) {
+                    Button {
+                        openMainWindow()
+                        appState.runSmartScan()
+                    } label: {
+                        Label(appState.isScanning ? "Scanning…" : "Smart Scan", systemImage: "sparkles")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .liquidGlassButton()
+                    .disabled(appState.isScanning || appState.isCleaning)
+
+                    Button {
+                        openMainWindow()
+                        if appState.totalSelectedCount > 0 {
+                            appState.requestCleanSelectedJunk()
+                        } else {
+                            appState.runSmartScan(thenPromptClean: true)
+                        }
+                    } label: {
+                        Label(
+                            appState.totalSelectedCount > 0
+                                ? (appState.isDryRun ? "Simulate" : "Clean")
+                                : "Clean…",
+                            systemImage: appState.isDryRun ? "eye" : "trash"
+                        )
                         .frame(maxWidth: .infinity)
+                    }
+                    .liquidGlassButton(
+                        prominent: appState.totalSelectedCount > 0,
+                        tint: appState.isDryRun ? .blue : .green
+                    )
+                    .disabled(appState.isScanning || appState.isCleaning)
+                    .help(
+                        appState.totalSelectedCount > 0
+                            ? "Clean \(ByteFormatter.format(appState.totalSelectedBytes)) of selected junk"
+                            : "Scan and clean detected junk"
+                    )
                 }
-                .liquidGlassButton()
-                .disabled(appState.isScanning || appState.isCleaning)
             }
 
             Divider()
@@ -170,7 +199,7 @@ struct MenuBarPopoverView: View {
 
                 Spacer()
 
-                Text("v1.3.0")
+                Text("v1.4.0")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }

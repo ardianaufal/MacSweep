@@ -4,6 +4,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Codable, Sendab
     case systemCaches = "System & App Caches"
     case userLogs = "Logs & Crash Reports"
     case developerJunk = "Developer Junk"
+    case adobeCaches = "Adobe Cache & Temp"
     case browserCaches = "Browser Caches"
     case trash = "Trash"
     case oldInstallers = "Old Installers"
@@ -15,6 +16,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Codable, Sendab
         case .systemCaches: return "internaldrive"
         case .userLogs: return "doc.text.magnifyingglass"
         case .developerJunk: return "hammer"
+        case .adobeCaches: return "paintbrush.pointed"
         case .browserCaches: return "globe"
         case .trash: return "trash"
         case .oldInstallers: return "shippingbox"
@@ -29,6 +31,8 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Codable, Sendab
             return "Application logs and diagnostic crash reports"
         case .developerJunk:
             return "Xcode DerivedData, Simulators, Homebrew, npm, pip, and Gradle caches"
+        case .adobeCaches:
+            return "Adobe Media Cache, Peak Files, Camera Raw, and temporary app caches"
         case .browserCaches:
             return "Cached web assets for Chrome, Safari, Firefox, Arc, Brave, and Edge"
         case .trash:
@@ -40,7 +44,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var defaultSelected: Bool {
         switch self {
-        case .systemCaches, .userLogs, .developerJunk, .browserCaches, .trash:
+        case .systemCaches, .userLogs, .developerJunk, .adobeCaches, .browserCaches, .trash:
             return true
         case .oldInstallers:
             return false
@@ -49,7 +53,7 @@ public enum CleanupCategory: String, CaseIterable, Identifiable, Codable, Sendab
 
     public var safetyLevel: SafetyLevel {
         switch self {
-        case .systemCaches, .userLogs, .browserCaches:
+        case .systemCaches, .userLogs, .adobeCaches, .browserCaches:
             return .safe
         case .developerJunk, .trash, .oldInstallers:
             return .review

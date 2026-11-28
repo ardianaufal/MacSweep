@@ -254,7 +254,7 @@ final class AppState: ObservableObject {
         hasFullDiskAccess = DiskAnalyzer.hasFullDiskAccess()
     }
 
-    func runSmartScan() {
+    func runSmartScan(thenPromptClean: Bool = false) {
         guard !isScanning && !isCleaning else { return }
         isScanning = true
         scanProgress = 0
@@ -279,6 +279,10 @@ final class AppState: ObservableObject {
                 self.scanStatusText = "Scan complete"
                 self.hasCompletedSmartScan = true
                 self.isScanning = false
+
+                if thenPromptClean && self.totalSelectedCount > 0 {
+                    self.requestCleanSelectedJunk()
+                }
             }
         }
     }
@@ -340,6 +344,23 @@ final class AppState: ObservableObject {
         installedApps[appIdx].leftovers[leftIdx].isSelected.toggle()
     }
 
+    func runningAdobeApps() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter { app in
+            guard !app.isTerminated, app.activationPolicy == .regular else { return false }
+            let bundleId = app.bundleIdentifier?.lowercased() ?? ""
+            let name = app.localizedName?.lowercased() ?? ""
+            return bundleId.hasPrefix("com.adobe.")
+                || name.hasPrefix("adobe ")
+                || name.contains("photoshop")
+                || name.contains("illustrator")
+                || name.contains("premiere")
+                || name.contains("after effects")
+                || name.contains("lightroom")
+                || name.contains("indesign")
+                || name.contains("media encoder")
+        }
+    }
+
     func requestCleanSelectedJunk(category: CleanupCategory? = nil) {
         let targets: [ScanItem]
         if let category {
@@ -349,6 +370,67 @@ final class AppState: ObservableObject {
         }
         guard !targets.isEmpty else { return }
 
+        let includesAdobe = targets.contains { $0.category == .adobeCaches }
+        if includesAdobe && !isDryRun {
+            let openAdobe = runningAdobeApps()
+            if !openAdobe.isEmpty {
+                promptCloseAdobeApps(openAdobe, targets: targets)
+                return
+            }
+        }
+
+        presentCleanConfirmation(for: targets)
+    }
+
+    private func promptCloseAdobeApps(_ openApps: [NSRunningApplication], targets: [ScanItem]) {
+        let appNames = openApps.compactMap(\.localizedName).joined(separator: ", ")
+        let hasNonAdobeTargets = targets.contains { $0.category != .adobeCaches }
+
+        let alert = NSAlert()
+        alert.messageText = "Close Adobe Apps Before Cleaning?"
+        alert.informativeText = "\(appNames.isEmpty ? "An Adobe app is" : "\(appNames) is") currently open. Please close Adobe apps first so MacSweep can safely delete their cache and temporary files without affecting unsaved work."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Close Adobe Apps & Continue")
+        if hasNonAdobeTargets {
+            alert.addButton(withTitle: "Skip Adobe Items")
+        }
+        alert.addButton(withTitle: "Cancel")
+
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            for app in openApps {
+                app.terminate()
+            }
+            Task { @MainActor in
+                // Wait up to 3 seconds for Adobe apps to quit cleanly (e.g. save prompts).
+                for _ in 0..<12 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    if self.runningAdobeApps().isEmpty {
+                        break
+                    }
+                }
+                let stillOpen = self.runningAdobeApps()
+                if stillOpen.isEmpty {
+                    self.presentCleanConfirmation(for: targets)
+                } else {
+                    let stillNames = stillOpen.compactMap(\.localizedName).joined(separator: ", ")
+                    let notice = NSAlert()
+                    notice.messageText = "Adobe Apps Still Open"
+                    notice.informativeText = "\(stillNames.isEmpty ? "An Adobe app" : stillNames) did not close yet (it may have unsaved documents). Close it first and try again."
+                    notice.alertStyle = .informational
+                    notice.addButton(withTitle: "OK")
+                    notice.runModal()
+                }
+            }
+        } else if hasNonAdobeTargets && response == .alertSecondButtonReturn {
+            let nonAdobe = targets.filter { $0.category != .adobeCaches }
+            if !nonAdobe.isEmpty {
+                presentCleanConfirmation(for: nonAdobe)
+            }
+        }
+    }
+
+    private func presentCleanConfirmation(for targets: [ScanItem]) {
         let totalSize = targets.reduce(0) { $0 + $1.size }
         let modeLabel = isDryRun
             ? "simulate cleaning (Dry-Run)"
