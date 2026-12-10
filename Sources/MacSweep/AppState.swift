@@ -6,6 +6,7 @@ import MacSweepCore
 
 enum SidebarDestination: Hashable {
     case dashboard
+    case performance
     case category(CleanupCategory)
     case largeFiles
     case uninstaller
@@ -30,10 +31,23 @@ enum CommandQBehavior: String, CaseIterable, Identifiable {
 @MainActor
 final class AppState: ObservableObject {
     private static let commandQBehaviorKey = "MacSweep.commandQBehavior"
+    private static let temperatureUnitKey = "MacSweep.temperatureUnit"
+    private static let maxHistorySamples = 60
 
     @Published var selection: SidebarDestination = .dashboard
     @Published var diskUsage: DiskUsageInfo = DiskAnalyzer.currentDiskUsage()
     @Published var hasFullDiskAccess: Bool = DiskAnalyzer.hasFullDiskAccess()
+
+    @Published var metrics: SystemMetricsSnapshot = .empty
+    @Published var ssdHealth: SSDHealthInfo = .unavailable
+    @Published var batteryHealth: BatteryHealthInfo = .unavailable
+    @Published var cpuHistory: [Double] = []
+    @Published var gpuHistory: [Double] = []
+    @Published var ramHistory: [Double] = []
+    @Published var ssdHistory: [Double] = []
+    @Published var isPopoverVisible: Bool = false
+    @Published var isRefreshingHealth: Bool = false
+    @Published var temperatureUnit: TemperatureUnit = .celsius
 
     @Published var itemsByCategory: [CleanupCategory: [ScanItem]] = [:]
     @Published var largeFiles: [LargeFileItem] = []
@@ -74,11 +88,20 @@ final class AppState: ObservableObject {
     private let scanner = JunkScanner()
     private let uninstaller = AppUninstaller()
     private let cleaner = CleanerEngine()
+    private let systemMonitor = SystemMonitor()
+    private let telemetryQueue = DispatchQueue(label: "com.ardianaufal.MacSweep.telemetry", qos: .utility)
+
     private var diskMonitorTask: Task<Void, Never>?
     private var activeObserver: NSObjectProtocol?
     private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
     private var isScreenAsleep: Bool = false
+
+    private var isTelemetrySampleInFlight: Bool = false
+    private var isHealthRefreshInFlight: Bool = false
+    private var cachedProfilerBatteryHealth: (maxCapacityPercent: Double?, condition: String?) = (nil, nil)
+    private var lastSSDHealthCheck: Date = .distantPast
+    private var lastProfilerHealthCheck: Date = .distantPast
 
     var menuBarFreeSpaceText: String {
         ByteFormatter.format(diskUsage.availableBytes)
@@ -89,8 +112,19 @@ final class AppState: ObservableObject {
            let behavior = CommandQBehavior(rawValue: saved) {
             self.commandQBehavior = behavior
         }
+        if let savedUnit = UserDefaults.standard.string(forKey: Self.temperatureUnitKey),
+           let unit = TemperatureUnit(rawValue: savedUnit) {
+            self.temperatureUnit = unit
+        }
         self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
-        startLiveDiskMonitor()
+        startLiveMonitors()
+        refreshHardwareHealth()
+        refreshTelemetryNow()
+    }
+
+    func setTemperatureUnit(_ unit: TemperatureUnit) {
+        temperatureUnit = unit
+        UserDefaults.standard.set(unit.rawValue, forKey: Self.temperatureUnitKey)
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {
@@ -175,7 +209,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func startLiveDiskMonitor() {
+    private func startLiveMonitors() {
         // Refresh immediately whenever the user switches back to MacSweep.
         activeObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,
@@ -184,6 +218,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.refreshDiskUsageOnly()
+                self?.refreshTelemetryNow()
             }
         }
 
@@ -206,10 +241,12 @@ final class AppState: ObservableObject {
             Task { @MainActor in
                 self?.isScreenAsleep = false
                 self?.refreshDiskUsageOnly()
+                self?.refreshTelemetryNow()
             }
         }
 
-        // Lightweight 1-second statfs poll for the live menu bar and dashboard readout.
+        // Lightweight 1-second loop: always keeps menu bar free space updated while awake,
+        // and samples CPU/GPU/RAM/SSD telemetry whenever the main window or menu bar popover is visible.
         diskMonitorTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -217,8 +254,102 @@ final class AppState: ObservableObject {
                 guard let self else { break }
                 if !self.isScreenAsleep {
                     self.refreshDiskUsageOnly()
+                    if self.shouldSampleTelemetry {
+                        self.sampleTelemetryTick()
+                    }
                 }
             }
+        }
+    }
+
+    private var shouldSampleTelemetry: Bool {
+        if isPopoverVisible {
+            return true
+        }
+        return NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized }
+    }
+
+    func refreshTelemetryNow() {
+        sampleTelemetryTick()
+    }
+
+    func refreshHardwareHealth() {
+        guard !isHealthRefreshInFlight else { return }
+        isHealthRefreshInFlight = true
+        isRefreshingHealth = true
+
+        let monitor = systemMonitor
+        telemetryQueue.async { [weak self] in
+            let smart = monitor.sampleSSDHealth()
+            let profiler = monitor.fetchSystemProfilerBatteryHealth()
+            let thermalBatt = monitor.readBatteryThermalFallback()
+            let battery = monitor.sampleBatteryHealth(
+                cachedProfilerHealth: profiler,
+                thermalBatteryCelsius: thermalBatt
+            )
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.ssdHealth = smart
+                self.cachedProfilerBatteryHealth = profiler
+                self.batteryHealth = battery
+                self.lastSSDHealthCheck = Date()
+                self.lastProfilerHealthCheck = Date()
+                self.isHealthRefreshInFlight = false
+                self.isRefreshingHealth = false
+            }
+        }
+    }
+
+    private func sampleTelemetryTick() {
+        guard !isTelemetrySampleInFlight else { return }
+        isTelemetrySampleInFlight = true
+
+        let monitor = systemMonitor
+        let smartTempFallback = ssdHealth.temperatureCelsius
+        let profilerCache = cachedProfilerBatteryHealth
+        let shouldRefreshSSDHealth = Date().timeIntervalSince(lastSSDHealthCheck) >= 60.0
+        let shouldRefreshProfiler = Date().timeIntervalSince(lastProfilerHealthCheck) >= 900.0
+
+        telemetryQueue.async { [weak self] in
+            let snapshot = monitor.sampleFastMetrics(smartTemperatureFallback: smartTempFallback)
+            let updatedSSDHealth = shouldRefreshSSDHealth ? monitor.sampleSSDHealth() : nil
+            let updatedProfiler = shouldRefreshProfiler ? monitor.fetchSystemProfilerBatteryHealth() : nil
+            let activeProfiler = updatedProfiler ?? profilerCache
+            let thermalBatt = monitor.readBatteryThermalFallback()
+            let updatedBattery = monitor.sampleBatteryHealth(
+                cachedProfilerHealth: activeProfiler,
+                thermalBatteryCelsius: thermalBatt
+            )
+
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.metrics = snapshot
+                self.batteryHealth = updatedBattery
+                if let updatedSSDHealth {
+                    self.ssdHealth = updatedSSDHealth
+                    self.lastSSDHealthCheck = Date()
+                }
+                if let updatedProfiler {
+                    self.cachedProfilerBatteryHealth = updatedProfiler
+                    self.lastProfilerHealthCheck = Date()
+                }
+
+                self.appendHistory(&self.cpuHistory, value: snapshot.cpu.usagePercent)
+                self.appendHistory(&self.gpuHistory, value: snapshot.gpu.usagePercent ?? 0)
+                self.appendHistory(&self.ramHistory, value: snapshot.ram.usagePercent)
+                self.appendHistory(&self.ssdHistory, value: snapshot.ssd.loadPercent)
+
+                self.isTelemetrySampleInFlight = false
+            }
+        }
+    }
+
+    private func appendHistory(_ array: inout [Double], value: Double) {
+        let clamped = min(100.0, max(0.0, value.isFinite ? value : 0.0))
+        array.append(clamped)
+        if array.count > Self.maxHistorySamples {
+            array.removeFirst(array.count - Self.maxHistorySamples)
         }
     }
 

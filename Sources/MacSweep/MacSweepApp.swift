@@ -34,6 +34,11 @@ struct MacSweepApp: App {
                 .keyboardShortcut("q", modifiers: .command)
             }
             CommandMenu("Sweep") {
+                Button("System Monitor") {
+                    appState.selection = .performance
+                }
+                .keyboardShortcut("2", modifiers: .command)
+
                 Button("Run Smart Scan") {
                     appState.runSmartScan()
                 }

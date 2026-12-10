@@ -10,6 +10,15 @@ struct ContentView: View {
                 Section("Overview") {
                     Label("Smart Scan", systemImage: "sparkles")
                         .tag(SidebarDestination.dashboard)
+
+                    HStack {
+                        Label("System Monitor", systemImage: "gauge.medium")
+                        Spacer()
+                        Text("\(Int(appState.metrics.cpu.usagePercent.rounded()))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    .tag(SidebarDestination.performance)
                 }
 
                 Section("Cleanup Categories") {
@@ -46,6 +55,8 @@ struct ContentView: View {
                     switch appState.selection {
                     case .dashboard:
                         DashboardView()
+                    case .performance:
+                        PerformanceView()
                     case .category(let category):
                         CategoryDetailView(category: category)
                     case .largeFiles:

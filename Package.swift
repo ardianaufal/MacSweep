@@ -18,8 +18,22 @@ let package = Package(
     ],
     targets: [
         .target(
+            name: "CMacSweepHardware",
+            path: "Sources/CMacSweepHardware",
+            publicHeadersPath: "include",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("CoreFoundation")
+            ]
+        ),
+        .target(
             name: "MacSweepCore",
-            path: "Sources/MacSweepCore"
+            dependencies: ["CMacSweepHardware"],
+            path: "Sources/MacSweepCore",
+            linkerSettings: [
+                .linkedFramework("IOKit"),
+                .linkedFramework("Metal")
+            ]
         ),
         .executableTarget(
             name: "MacSweep",

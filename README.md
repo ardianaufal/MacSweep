@@ -5,7 +5,9 @@ A fast, native macOS disk cleaner and app uninstaller built with Swift & SwiftUI
 ## Features
 
 - **Smart Scan Dashboard** — Real-time disk usage overview and one-click scan across all cleanup categories.
+- **System Monitor & Live Menu Bar Panel** — Real-time CPU, GPU, RAM, and SSD load & temperatures (`°C`/`°F`), 60-second sparkline graphs, SSD SMART health & wear level, and Battery cycle count & health directly in the app and menu bar popover.
 - **System & App Caches** — Safely clears user application caches in `~/Library/Caches` while protecting critical macOS system paths.
+- **Adobe Cache & Temp** — Cleans Adobe Media Cache, Peak Files, Camera Raw, and temp files with automatic prompts to close running Adobe apps first.
 - **User Logs & Crash Reports** — Cleans `~/Library/Logs` and diagnostic reports.
 - **Developer Junk** — Reclaims gigabytes from Xcode DerivedData, Archives, CoreSimulator caches, Homebrew, CocoaPods, npm, pip, and Gradle caches.
 - **Browser Caches** — Clears Chrome, Safari, Firefox, Arc, Brave, and Edge caches without touching bookmarks, history, cookies, or passwords.

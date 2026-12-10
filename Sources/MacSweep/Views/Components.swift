@@ -186,3 +186,135 @@ struct CleanResultSheet: View {
         .background(LiquidGlassBackdrop())
     }
 }
+
+enum TelemetryTint {
+    static func temperature(_ celsius: Double?) -> Color {
+        guard let celsius, celsius.isFinite else { return .secondary }
+        if celsius >= 80 { return .red }
+        if celsius >= 65 { return .orange }
+        if celsius >= 48 { return .yellow }
+        return .cyan
+    }
+
+    static func load(_ percent: Double) -> Color {
+        if percent >= 85 { return .red }
+        if percent >= 65 { return .orange }
+        return .cyan
+    }
+}
+
+struct TemperatureBadge: View {
+    let celsius: Double?
+    let unit: TemperatureUnit
+    var suffixTag: String? = nil
+
+    var body: some View {
+        let tint = TelemetryTint.temperature(celsius)
+        HStack(spacing: 4) {
+            Image(systemName: "thermometer.medium")
+                .font(.caption2)
+            Text(unit.format(celsius))
+                .font(.caption.weight(.semibold).monospacedDigit())
+            if let suffixTag, celsius != nil {
+                Text(suffixTag)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .foregroundStyle(celsius == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(tint))
+        .liquidGlassCapsule(tint: celsius == nil ? nil : tint)
+    }
+}
+
+struct TelemetryProgressBar: View {
+    let fraction: Double
+    let tint: Color
+    var height: CGFloat = 6
+
+    private var clamped: Double {
+        min(1.0, max(0.0, fraction.isFinite ? fraction : 0.0))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.primary.opacity(0.10))
+                Capsule()
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.85), tint],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(width: max(clamped > 0 ? height : 0, geo.size.width * clamped))
+                    .animation(.easeInOut(duration: 0.3), value: clamped)
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+struct SparklineView: View {
+    let values: [Double]
+    let tint: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let points = normalizedPoints(width: w, height: h)
+
+            ZStack {
+                if points.count >= 2 {
+                    Path { path in
+                        path.move(to: CGPoint(x: points[0].x, y: h))
+                        for pt in points {
+                            path.addLine(to: pt)
+                        }
+                        path.addLine(to: CGPoint(x: points[points.count - 1].x, y: h))
+                        path.closeSubpath()
+                    }
+                    .fill(
+                        LinearGradient(
+                            colors: [tint.opacity(0.28), tint.opacity(0.02)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+
+                    Path { path in
+                        path.move(to: points[0])
+                        for pt in points.dropFirst() {
+                            path.addLine(to: pt)
+                        }
+                    }
+                    .stroke(tint, style: StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+                } else {
+                    Path { path in
+                        path.move(to: CGPoint(x: 0, y: h - 2))
+                        path.addLine(to: CGPoint(x: w, y: h - 2))
+                    }
+                    .stroke(tint.opacity(0.25), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                }
+            }
+        }
+        .frame(height: 36)
+    }
+
+    private func normalizedPoints(width: CGFloat, height: CGFloat) -> [CGPoint] {
+        guard !values.isEmpty, width > 0, height > 0 else { return [] }
+        let usableHeight = max(4, height - 4)
+        let maxCount = max(values.count - 1, 1)
+        return values.enumerated().map { idx, val in
+            let x = width * CGFloat(idx) / CGFloat(maxCount)
+            let norm = min(1.0, max(0.0, val / 100.0))
+            let y = 2 + usableHeight * CGFloat(1.0 - norm)
+            return CGPoint(x: x, y: y)
+        }
+    }
+}
+

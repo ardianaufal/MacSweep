@@ -6,18 +6,37 @@ struct MenuBarPopoverView: View {
     @EnvironmentObject private var appState: AppState
     @Environment(\.openWindow) private var openWindow
 
+    private let tileColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
+            // Storage Header
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(appState.diskUsage.volumeName)
                         .font(.headline)
-                    Text("Live storage monitor")
+                    Text("Live storage & performance")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
 
                 Spacer()
+
+                Picker("Unit", selection: Binding(
+                    get: { appState.temperatureUnit },
+                    set: { appState.setTemperatureUnit($0) }
+                )) {
+                    ForEach(TemperatureUnit.allCases) { unit in
+                        Text(unit.rawValue).tag(unit)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .controlSize(.mini)
+                .frame(width: 64)
 
                 HStack(spacing: 4) {
                     Circle()
@@ -32,24 +51,9 @@ struct MenuBarPopoverView: View {
                 .liquidGlassCapsule(tint: .green)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.primary.opacity(0.12))
-                        Capsule()
-                            .fill(
-                                LinearGradient(
-                                    colors: [.cyan, .blue, .indigo],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .frame(width: max(8, geo.size.width * appState.diskUsage.usedFraction))
-                            .animation(.easeInOut(duration: 0.35), value: appState.diskUsage.usedFraction)
-                    }
-                }
-                .frame(height: 8)
+            // Disk Usage Bar
+            VStack(alignment: .leading, spacing: 5) {
+                TelemetryProgressBar(fraction: appState.diskUsage.usedFraction, tint: .cyan, height: 7)
 
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
@@ -73,6 +77,56 @@ struct MenuBarPopoverView: View {
                 }
             }
 
+            // Live 2x2 CPU / GPU / RAM / SSD Performance Grid
+            LazyVGrid(columns: tileColumns, spacing: 8) {
+                telemetryTile(
+                    icon: "cpu",
+                    title: "CPU",
+                    value: String(format: "%.0f%%", appState.metrics.cpu.usagePercent),
+                    subtitle: "Load \(String(format: "%.2f", appState.metrics.cpu.loadAverage1m))",
+                    tempCelsius: appState.metrics.cpu.temperatureCelsius,
+                    fraction: appState.metrics.cpu.usagePercent / 100.0,
+                    tint: .cyan
+                )
+
+                telemetryTile(
+                    icon: "rectangle.3.group",
+                    title: "GPU",
+                    value: appState.metrics.gpu.usagePercent.map { String(format: "%.0f%%", $0) } ?? "N/A",
+                    subtitle: appState.metrics.gpu.modelName,
+                    tempCelsius: appState.metrics.gpu.temperatureCelsius,
+                    fraction: (appState.metrics.gpu.usagePercent ?? 0) / 100.0,
+                    tint: .indigo
+                )
+
+                telemetryTile(
+                    icon: "memorychip",
+                    title: "RAM",
+                    value: String(format: "%.0f%%", appState.metrics.ram.usagePercent),
+                    subtitle: "\(TelemetryFormatter.formatBytes(appState.metrics.ram.usedBytes)) / \(TelemetryFormatter.formatBytes(appState.metrics.ram.totalBytes))",
+                    tempCelsius: appState.metrics.ram.temperatureCelsius,
+                    tempTag: appState.metrics.ram.isUnifiedSoCTemperature ? "SoC" : nil,
+                    fraction: appState.metrics.ram.usagePercent / 100.0,
+                    tint: .blue
+                )
+
+                telemetryTile(
+                    icon: "internaldrive",
+                    title: "SSD",
+                    value: String(format: "%.0f%%", appState.metrics.ssd.loadPercent),
+                    subtitle: "↓\(TelemetryFormatter.throughput(appState.metrics.ssd.readBytesPerSecond)) ↑\(TelemetryFormatter.throughput(appState.metrics.ssd.writeBytesPerSecond))",
+                    tempCelsius: appState.metrics.ssd.temperatureCelsius,
+                    fraction: appState.metrics.ssd.loadPercent / 100.0,
+                    tint: .mint
+                )
+            }
+
+            // Hardware Health Strip (SSD SMART + Battery Health)
+            HStack(spacing: 8) {
+                ssdHealthTile
+                batteryHealthTile
+            }
+
             if appState.totalSelectedBytes > 0 {
                 HStack {
                     Image(systemName: "sparkles")
@@ -93,18 +147,29 @@ struct MenuBarPopoverView: View {
             Divider()
                 .opacity(0.4)
 
+            // Quick Actions
             VStack(spacing: 8) {
-                Button {
-                    openMainWindow()
-                } label: {
-                    Label("Open MacSweep", systemImage: "macwindow")
-                        .frame(maxWidth: .infinity)
+                HStack(spacing: 8) {
+                    Button {
+                        openMainWindow(destination: .dashboard)
+                    } label: {
+                        Label("Open MacSweep", systemImage: "macwindow")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .liquidGlassButton(prominent: true, tint: .blue)
+
+                    Button {
+                        openMainWindow(destination: .performance)
+                    } label: {
+                        Label("Monitor", systemImage: "gauge.medium")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .liquidGlassButton()
                 }
-                .liquidGlassButton(prominent: true, tint: .blue)
 
                 HStack(spacing: 8) {
                     Button {
-                        openMainWindow()
+                        openMainWindow(destination: .dashboard)
                         appState.runSmartScan()
                     } label: {
                         Label(appState.isScanning ? "Scanning…" : "Smart Scan", systemImage: "sparkles")
@@ -114,7 +179,7 @@ struct MenuBarPopoverView: View {
                     .disabled(appState.isScanning || appState.isCleaning)
 
                     Button {
-                        openMainWindow()
+                        openMainWindow(destination: .dashboard)
                         if appState.totalSelectedCount > 0 {
                             appState.requestCleanSelectedJunk()
                         } else {
@@ -175,7 +240,7 @@ struct MenuBarPopoverView: View {
                     }
                     .labelsHidden()
                     .controlSize(.small)
-                    .frame(width: 145)
+                    .frame(width: 150)
                 }
 
                 if let error = appState.loginItemError {
@@ -199,16 +264,163 @@ struct MenuBarPopoverView: View {
 
                 Spacer()
 
-                Text("v1.4.0")
+                Text("v1.5.0")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         }
-        .padding(16)
-        .frame(width: 280)
+        .padding(14)
+        .frame(width: 320)
+        .onAppear {
+            appState.isPopoverVisible = true
+            appState.refreshTelemetryNow()
+        }
+        .onDisappear {
+            appState.isPopoverVisible = false
+        }
     }
 
-    private func openMainWindow() {
+    private func telemetryTile(
+        icon: String,
+        title: String,
+        value: String,
+        subtitle: String,
+        tempCelsius: Double?,
+        tempTag: String? = nil,
+        fraction: Double,
+        tint: Color
+    ) -> some View {
+        Button {
+            openMainWindow(destination: .performance)
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 4) {
+                    Image(systemName: icon)
+                        .font(.caption2)
+                        .foregroundStyle(tint)
+                    Text(title)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(appState.temperatureUnit.format(tempCelsius) + (tempTag != nil && tempCelsius != nil ? " \(tempTag!)" : ""))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(tempCelsius == nil ? AnyShapeStyle(.tertiary) : AnyShapeStyle(TelemetryTint.temperature(tempCelsius)))
+                }
+
+                Text(value)
+                    .font(.system(.callout, design: .rounded).weight(.bold).monospacedDigit())
+
+                TelemetryProgressBar(fraction: fraction, tint: tint, height: 4)
+
+                Text(subtitle)
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlassCard(cornerRadius: 12, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var ssdHealthTile: some View {
+        let smart = appState.ssdHealth
+        let statusTint: Color = {
+            switch smart.status.lowercased() {
+            case "verified", "ok": return .green
+            case "warning": return .orange
+            case "critical", "failing": return .red
+            default: return .secondary
+            }
+        }()
+
+        return Button {
+            openMainWindow(destination: .performance)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Image(systemName: "checkmark.shield")
+                        .font(.caption2)
+                        .foregroundStyle(statusTint)
+                    Text("SSD Health")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                if let pct = smart.healthPercent {
+                    Text("\(pct)% • \(smart.status)")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(statusTint)
+                } else {
+                    Text(smart.status)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(statusTint)
+                }
+                Text(smart.modelName)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlassCard(cornerRadius: 12, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var batteryHealthTile: some View {
+        let batt = appState.batteryHealth
+        let healthTint: Color = (batt.healthPercent ?? 100) >= 80 ? .green : .orange
+
+        return Button {
+            openMainWindow(destination: .performance)
+        } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
+                    Image(systemName: batt.isPresent ? (batt.isCharging ? "battery.100.bolt" : "battery.100") : "powerplug")
+                        .font(.caption2)
+                        .foregroundStyle(batt.isPresent ? healthTint : .secondary)
+                    Text("Battery")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if batt.isPresent, let temp = batt.temperatureCelsius {
+                        Text(appState.temperatureUnit.format(temp))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(TelemetryTint.temperature(temp))
+                    }
+                }
+                if batt.isPresent {
+                    let pctText = batt.healthPercent.map { String(format: "%.0f%%", $0) } ?? "—"
+                    Text("\(pctText) • \(batt.cycleCount) cyc")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(healthTint)
+                    Text("\(batt.chargePercent)% \(batt.isCharging ? "Charging" : (batt.externalConnected ? "AC" : "Battery"))")
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text("AC Power")
+                        .font(.caption.weight(.bold))
+                    Text("No battery")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlassCard(cornerRadius: 12, interactive: true)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func openMainWindow(destination: SidebarDestination? = nil) {
+        if let destination {
+            appState.selection = destination
+        }
         NSApplication.shared.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApplication.shared.activate(ignoringOtherApps: true)

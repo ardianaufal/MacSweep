@@ -126,4 +126,90 @@ final class MacSweepCoreTests: XCTestCase {
         let systemCaches = scanner.scanCategory(.systemCaches)
         XCTAssertFalse(systemCaches.contains { $0.name == "com.adobe.Photoshop" })
     }
+
+    func testTemperatureUnitFormatting() {
+        XCTAssertEqual(TemperatureUnit.celsius.format(nil), "—")
+        XCTAssertEqual(TemperatureUnit.fahrenheit.format(nil), "—")
+        XCTAssertEqual(TemperatureUnit.celsius.format(52.4), "52°C")
+        XCTAssertEqual(TemperatureUnit.fahrenheit.format(0.0), "32°F")
+        XCTAssertEqual(TemperatureUnit.fahrenheit.format(100.0), "212°F")
+    }
+
+    func testThroughputFormatting() {
+        XCTAssertEqual(TelemetryFormatter.throughput(0), "0 B/s")
+        XCTAssertEqual(TelemetryFormatter.throughput(512), "512 B/s")
+        XCTAssertEqual(TelemetryFormatter.throughput(10 * 1024), "10 KB/s")
+        XCTAssertEqual(TelemetryFormatter.throughput(12.5 * 1024 * 1024), "12.5 MB/s")
+        XCTAssertEqual(TelemetryFormatter.throughput(1.5 * 1024 * 1024 * 1024), "1.50 GB/s")
+    }
+
+    func testCPUUsageDeltaCalculation() {
+        let prev: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64) = (100, 50, 850, 0)
+        let curr: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64) = (250, 100, 1650, 0)
+        // delta: user=150, sys=50, idle=800, total=1000 => usage=20%, user=15%, sys=5%, idle=80%
+        let result = TelemetryFormatter.computeCPUUsage(previous: prev, current: curr)
+        XCTAssertEqual(result.usage, 20.0, accuracy: 0.001)
+        XCTAssertEqual(result.user, 15.0, accuracy: 0.001)
+        XCTAssertEqual(result.system, 5.0, accuracy: 0.001)
+        XCTAssertEqual(result.idle, 80.0, accuracy: 0.001)
+
+        let zero = TelemetryFormatter.computeCPUUsage(previous: curr, current: curr)
+        XCTAssertEqual(zero.usage, 0.0, accuracy: 0.001)
+        XCTAssertEqual(zero.idle, 100.0, accuracy: 0.001)
+    }
+
+    func testBatteryHealthCalculationAndSystemProfilerParsing() throws {
+        // Apple Silicon normalized MaxCapacity == 100 must be ignored so we never compute 100/4790 = 2%
+        XCTAssertNil(TelemetryFormatter.computeBatteryHealthPercent(maxCapacity: 100, designCapacity: 4790))
+
+        let pct = TelemetryFormatter.computeBatteryHealthPercent(maxCapacity: 4500, designCapacity: 5000)
+        XCTAssertNotNil(pct)
+        XCTAssertEqual(pct ?? 0, 90.0, accuracy: 0.001)
+
+        let clamped = TelemetryFormatter.computeBatteryHealthPercent(maxCapacity: 5100, designCapacity: 5000)
+        XCTAssertEqual(clamped ?? 0, 100.0, accuracy: 0.001)
+
+        let sampleJSON = """
+        {
+          "SPPowerDataType": [
+            {
+              "_name": "spbattery_information",
+              "sppower_battery_health_info": {
+                "sppower_battery_cycle_count": 142,
+                "sppower_battery_health": "Normal",
+                "sppower_battery_health_maximum_capacity": "94%"
+              }
+            }
+          ]
+        }
+        """
+        let parsed = TelemetryFormatter.parseSystemProfilerBattery(jsonData: Data(sampleJSON.utf8))
+        XCTAssertEqual(parsed.maxCapacityPercent ?? 0, 94.0, accuracy: 0.001)
+        XCTAssertEqual(parsed.condition, "Normal")
+    }
+
+    func testSSDHealthPercentageComputation() {
+        XCTAssertEqual(TelemetryFormatter.computeSSDHealthPercent(percentageUsed: 0), 100)
+        XCTAssertEqual(TelemetryFormatter.computeSSDHealthPercent(percentageUsed: 3), 97)
+        XCTAssertEqual(TelemetryFormatter.computeSSDHealthPercent(percentageUsed: 120), 0)
+    }
+
+    func testSystemMonitorSmokeDoesNotCrash() {
+        let monitor = SystemMonitor()
+        let snapshot = monitor.sampleFastMetrics()
+        XCTAssertGreaterThan(snapshot.cpu.logicalCores, 0)
+        XCTAssertGreaterThan(snapshot.ram.totalBytes, 0)
+        XCTAssertGreaterThanOrEqual(snapshot.cpu.usagePercent, 0)
+        XCTAssertLessThanOrEqual(snapshot.cpu.usagePercent, 100)
+        XCTAssertGreaterThanOrEqual(snapshot.ram.usagePercent, 0)
+        XCTAssertLessThanOrEqual(snapshot.ram.usagePercent, 100)
+        XCTAssertGreaterThanOrEqual(snapshot.ssd.loadPercent, 0)
+        XCTAssertLessThanOrEqual(snapshot.ssd.loadPercent, 100)
+
+        let ssdHealth = monitor.sampleSSDHealth()
+        XCTAssertFalse(ssdHealth.status.isEmpty)
+
+        let batteryHealth = monitor.sampleBatteryHealth()
+        XCTAssertFalse(batteryHealth.condition.isEmpty)
+    }
 }
