@@ -136,7 +136,7 @@ public final class SystemMonitor: @unchecked Sendable {
         }
 
         let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
-        guard service != MACH_PORT_NULL else {
+        guard service != 0 else {
             return .unavailable
         }
         defer { IOObjectRelease(service) }
@@ -325,11 +325,11 @@ public final class SystemMonitor: @unchecked Sendable {
         var maxUtilization: Double?
 
         if let matching = IOServiceMatching("IOAccelerator") {
-            var iterator: io_iterator_t = MACH_PORT_NULL
+            var iterator: io_iterator_t = 0
             if IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS {
                 defer { IOObjectRelease(iterator) }
                 var service = IOIteratorNext(iterator)
-                while service != MACH_PORT_NULL {
+                while service != 0 {
                     defer {
                         IOObjectRelease(service)
                         service = IOIteratorNext(iterator)
@@ -542,7 +542,7 @@ public final class SystemMonitor: @unchecked Sendable {
         guard let matching = IOServiceMatching("IOBlockStorageDriver") else {
             return nil
         }
-        var iterator: io_iterator_t = MACH_PORT_NULL
+        var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
             return nil
         }
@@ -555,7 +555,7 @@ public final class SystemMonitor: @unchecked Sendable {
         var totalTimeNs: UInt64 = 0
 
         var service = IOIteratorNext(iterator)
-        while service != MACH_PORT_NULL {
+        while service != 0 {
             defer {
                 IOObjectRelease(service)
                 service = IOIteratorNext(iterator)
@@ -587,14 +587,14 @@ public final class SystemMonitor: @unchecked Sendable {
 
     private func readBasicSMARTStatus() -> SSDHealthInfo? {
         guard let matching = IOServiceMatching("IOBlockStorageDevice") else { return nil }
-        var iterator: io_iterator_t = MACH_PORT_NULL
+        var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS else {
             return nil
         }
         defer { IOObjectRelease(iterator) }
 
         var service = IOIteratorNext(iterator)
-        while service != MACH_PORT_NULL {
+        while service != 0 {
             defer {
                 IOObjectRelease(service)
                 service = IOIteratorNext(iterator)
@@ -631,14 +631,14 @@ public final class SystemMonitor: @unchecked Sendable {
     }
 
     private func readChildBatteryData(parent: io_service_t) -> [String: Any]? {
-        var iterator: io_iterator_t = MACH_PORT_NULL
+        var iterator: io_iterator_t = 0
         guard IORegistryEntryGetChildIterator(parent, kIOServicePlane, &iterator) == KERN_SUCCESS else {
             return nil
         }
         defer { IOObjectRelease(iterator) }
 
         var child = IOIteratorNext(iterator)
-        while child != MACH_PORT_NULL {
+        while child != 0 {
             defer {
                 IOObjectRelease(child)
                 child = IOIteratorNext(iterator)
@@ -679,7 +679,7 @@ public final class SystemMonitor: @unchecked Sendable {
         }
         if let matching = IOServiceMatching("IOAccelerator") {
             let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
-            if service != MACH_PORT_NULL {
+            if service != 0 {
                 defer { IOObjectRelease(service) }
                 if let modelProp = IORegistryEntryCreateCFProperty(service, "model" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
                     if let str = modelProp as? String, !str.isEmpty {
